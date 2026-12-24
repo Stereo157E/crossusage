@@ -1,6 +1,6 @@
 [package]
 name = "crossusage"
-version = "1.6.1"
+version = "1.7.0"
 description = "CrossUsage — cross-platform fork of OpenUsage, an open source AI subscription limit tracker"
 authors = ["barramee kottanawadee <barramee25038@gmail.com>"]
 homepage = "https://github.com/barramee27/crossusage"
@@ -52,6 +52,10 @@ tauri-plugin-positioner = { version = "2.3.1", features = ["tray-icon"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 window-vibrancy = "0.5"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-liquid-glass = "0.1.6"

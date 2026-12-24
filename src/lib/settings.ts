@@ -1,7 +1,10 @@
 import { LazyStore } from "@tauri-apps/plugin-store";
 import type { PluginMeta, ProbeTarget } from "@/lib/plugin-types";
 import { normalizeModernLayout, EMPTY_MODERN_LAYOUT, type ModernLayoutState } from "@/lib/modern-layout";
-import { migrateAntigravityLineLabel } from "@/lib/antigravity-label-migration";
+import {
+  migrateAntigravityLineLabel,
+  migrateAntigravityProviderId,
+} from "@/lib/antigravity-label-migration";
 import { migrateCursorLineLabel } from "@/lib/cursor-label-migration";
 import {
   DEFAULT_APP_LOCALE,
@@ -92,11 +95,13 @@ const LEGACY_TRAY_ICON_STYLE_KEY = "trayIconStyle";
 const LEGACY_TRAY_SHOW_PERCENTAGE_KEY = "trayShowPercentage";
 const GLOBAL_SHORTCUT_KEY = "globalShortcut";
 const START_ON_LOGIN_KEY = "startOnLogin";
+const START_HIDDEN_KEY = "startHidden";
 export const USAGE_ALERT_ENABLED_KEY = "usageAlertEnabled";
 export const USAGE_ALERT_THRESHOLD_KEY = "usageAlertThreshold";
 export const USAGE_ALERT_CUSTOM_THRESHOLD_KEY = "usageAlertCustomThreshold";
 export const USAGE_ALERT_SOUND_KEY = "usageAlertSound";
 export const USAGE_PACE_ALERT_ENABLED_KEY = "usagePaceAlertEnabled";
+export const USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED_KEY = "usageUseItOrLoseItAlertEnabled";
 export const USAGE_SPIKE_ALERT_ENABLED_KEY = "usageSpikeAlertEnabled";
 export const USAGE_SPIKE_ALERT_THRESHOLD_PCT_KEY = "usageSpikeAlertThresholdPct";
 
@@ -126,11 +131,14 @@ export const DEFAULT_MENUBAR_ICON_STYLE: MenubarIconStyle = "provider";
 export const DEFAULT_PREFER_MENUBAR_WEEKLY_LIMIT = false;
 export const DEFAULT_GLOBAL_SHORTCUT: GlobalShortcut = null;
 export const DEFAULT_START_ON_LOGIN = false;
+/** Off keeps the current Windows/Linux behavior: the main window opens on launch. */
+export const DEFAULT_START_HIDDEN = false;
 export const DEFAULT_USAGE_ALERT_ENABLED = false;
 export const DEFAULT_USAGE_ALERT_THRESHOLD: UsageAlertThreshold = 20;
 export const DEFAULT_USAGE_ALERT_CUSTOM_THRESHOLD: number | null = null;
 export const DEFAULT_USAGE_ALERT_SOUND: UsageAlertSound = "Basso";
 export const DEFAULT_USAGE_PACE_ALERT_ENABLED = true;
+export const DEFAULT_USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED = false;
 export type UsageSpikeAlertThresholdPct = 25 | 50 | 100;
 export const DEFAULT_USAGE_SPIKE_ALERT_ENABLED = false;
 export const DEFAULT_USAGE_SPIKE_ALERT_THRESHOLD_PCT: UsageSpikeAlertThresholdPct = 50;
@@ -305,6 +313,123 @@ export function migrateWindsurfToDevin(settings: PluginSettings): PluginSettings
     ...settings,
     order,
     disabled: Array.from(new Set(disabled)),
+  };
+}
+
+/**
+ * Consolidates legacy `antigravity-cli` and `antigravity-ide` settings into the
+ * single unified `antigravity` provider (IDE + CLI share the same account quota).
+ */
+export function migrateAntigravityProviders(settings: PluginSettings): PluginSettings {
+  const legacyIds = ["antigravity-cli", "antigravity-ide"];
+  const hasAnyLegacy =
+    settings.order.some((id) => legacyIds.includes(id) || id.startsWith("antigravity-cli:") || id.startsWith("antigravity-ide:")) ||
+    settings.disabled.some((id) => legacyIds.includes(id) || id.startsWith("antigravity-cli:") || id.startsWith("antigravity-ide:")) ||
+    Object.keys(settings.trayLines ?? {}).some((id) => legacyIds.includes(id) || id.startsWith("antigravity-cli:") || id.startsWith("antigravity-ide:")) ||
+    Object.keys(settings.providerInstances ?? {}).some(
+      (id) =>
+        id.startsWith("antigravity-cli:") ||
+        id.startsWith("antigravity-ide:") ||
+        legacyIds.includes(settings.providerInstances?.[id]?.baseProviderId ?? "")
+    );
+
+  if (!hasAnyLegacy) return settings;
+
+  const originalOrderSet = new Set(settings.order);
+  const originalDisabledSet = new Set(settings.disabled);
+  const originalInstanceKeys = new Set(Object.keys(settings.providerInstances ?? {}));
+  const isSourceEnabled = (id: string): boolean =>
+    (originalOrderSet.has(id) || originalInstanceKeys.has(id)) && !originalDisabledSet.has(id);
+
+  const enabledTargets = new Set<string>();
+  for (const id of [...settings.order, ...Object.keys(settings.providerInstances ?? {})]) {
+    if (isSourceEnabled(id)) {
+      enabledTargets.add(migrateAntigravityProviderId(id));
+    }
+  }
+
+  const hadBaseAntigravity = originalOrderSet.has("antigravity");
+  const hadLegacyBase = legacyIds.some(
+    (id) => originalOrderSet.has(id) || originalDisabledSet.has(id)
+  );
+  const allLegacyDisabled = legacyIds.every(
+    (id) => !originalOrderSet.has(id) || originalDisabledSet.has(id)
+  );
+
+  const order = Array.from(
+    new Set(settings.order.map((id) => migrateAntigravityProviderId(id)))
+  );
+  let disabled = Array.from(
+    new Set(settings.disabled.map((id) => migrateAntigravityProviderId(id)))
+  ).filter((id) => !enabledTargets.has(id));
+
+  if (
+    !enabledTargets.has("antigravity") &&
+    !hadBaseAntigravity &&
+    hadLegacyBase &&
+    allLegacyDisabled &&
+    !disabled.includes("antigravity")
+  ) {
+    disabled.push("antigravity");
+  }
+
+  const mergeTrayLineArrays = (existing: string[], incoming: string[]): string[] => {
+    const combined = Array.from(new Set([...existing, ...incoming]));
+    const real = combined.filter((l) => l !== "__NONE__");
+    if (real.length > 0) return real;
+    return combined.includes("__NONE__") ? ["__NONE__"] : [];
+  };
+
+  const trayLines: Record<string, string[]> = {};
+  const trayLinePriority: Record<string, number> = {};
+  for (const [key, lines] of Object.entries(settings.trayLines ?? {})) {
+    const nextKey = migrateAntigravityProviderId(key);
+    const migrated = Array.isArray(lines)
+      ? Array.from(new Set(lines.map((l) => migrateAntigravityLineLabel(key, l))))
+      : lines;
+    const priority = key === nextKey ? 3 : isSourceEnabled(key) ? 2 : 1;
+    const existingPriority = trayLinePriority[nextKey] ?? 0;
+
+    if (!trayLines[nextKey] || priority > existingPriority) {
+      trayLines[nextKey] = migrated;
+      trayLinePriority[nextKey] = priority;
+    } else if (
+      priority === existingPriority &&
+      Array.isArray(trayLines[nextKey]) &&
+      Array.isArray(migrated)
+    ) {
+      trayLines[nextKey] = mergeTrayLineArrays(trayLines[nextKey], migrated);
+    }
+  }
+
+  const providerInstances: Record<string, ProviderInstanceSettings> = {};
+  const instancePriority: Record<string, number> = {};
+  for (const [id, inst] of Object.entries(settings.providerInstances ?? {})) {
+    const nextId = migrateAntigravityProviderId(id);
+    const nextBase = migrateAntigravityProviderId(inst.baseProviderId);
+    const priority = id === nextId ? 3 : isSourceEnabled(id) ? 2 : 1;
+    const existing = providerInstances[nextId];
+    const existingPriority = instancePriority[nextId] ?? 0;
+
+    if (!existing) {
+      providerInstances[nextId] = { ...inst, baseProviderId: nextBase };
+      instancePriority[nextId] = priority;
+    } else if (priority > existingPriority) {
+      const label = inst.label?.trim() ? inst.label : existing.label;
+      providerInstances[nextId] = { ...existing, ...inst, baseProviderId: nextBase, label };
+      instancePriority[nextId] = priority;
+    } else if (priority === existingPriority) {
+      const label = existing.label?.trim() ? existing.label : inst.label;
+      providerInstances[nextId] = { ...inst, ...existing, baseProviderId: nextBase, label };
+    }
+  }
+
+  return {
+    ...settings,
+    order,
+    disabled,
+    trayLines,
+    providerInstances,
   };
 }
 
@@ -883,6 +1008,17 @@ export async function saveStartOnLogin(value: boolean): Promise<void> {
   await store.save();
 }
 
+export async function loadStartHidden(): Promise<boolean> {
+  const stored = await store.get<unknown>(START_HIDDEN_KEY);
+  if (typeof stored === "boolean") return stored;
+  return DEFAULT_START_HIDDEN;
+}
+
+export async function saveStartHidden(value: boolean): Promise<void> {
+  await store.set(START_HIDDEN_KEY, value);
+  await store.save();
+}
+
 export function isUsageAlertThreshold(value: unknown): value is UsageAlertThreshold {
   return value === "custom" || (typeof value === "number" && [10, 20, 30].includes(value));
 }
@@ -952,6 +1088,17 @@ export async function loadUsagePaceAlertEnabled(): Promise<boolean> {
 
 export async function saveUsagePaceAlertEnabled(value: boolean): Promise<void> {
   await store.set(USAGE_PACE_ALERT_ENABLED_KEY, value);
+  await store.save();
+}
+
+export async function loadUsageUseItOrLoseItAlertEnabled(): Promise<boolean> {
+  const stored = await store.get<unknown>(USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED_KEY);
+  if (typeof stored === "boolean") return stored;
+  return DEFAULT_USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED;
+}
+
+export async function saveUsageUseItOrLoseItAlertEnabled(value: boolean): Promise<void> {
+  await store.set(USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED_KEY, value);
   await store.save();
 }
 
@@ -1296,11 +1443,16 @@ export async function resetAllUserPreferences(): Promise<void> {
   await store.set(PREFER_MENUBAR_WEEKLY_LIMIT_KEY, DEFAULT_PREFER_MENUBAR_WEEKLY_LIMIT);
   await store.set(GLOBAL_SHORTCUT_KEY, DEFAULT_GLOBAL_SHORTCUT);
   await store.set(START_ON_LOGIN_KEY, DEFAULT_START_ON_LOGIN);
+  await store.set(START_HIDDEN_KEY, DEFAULT_START_HIDDEN);
   await store.set(USAGE_ALERT_ENABLED_KEY, DEFAULT_USAGE_ALERT_ENABLED);
   await store.set(USAGE_ALERT_THRESHOLD_KEY, DEFAULT_USAGE_ALERT_THRESHOLD);
   await store.set(USAGE_ALERT_CUSTOM_THRESHOLD_KEY, DEFAULT_USAGE_ALERT_CUSTOM_THRESHOLD);
   await store.set(USAGE_ALERT_SOUND_KEY, DEFAULT_USAGE_ALERT_SOUND);
   await store.set(USAGE_PACE_ALERT_ENABLED_KEY, DEFAULT_USAGE_PACE_ALERT_ENABLED);
+  await store.set(
+    USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED_KEY,
+    DEFAULT_USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED,
+  );
   await store.set(USAGE_SPIKE_ALERT_ENABLED_KEY, DEFAULT_USAGE_SPIKE_ALERT_ENABLED);
   await store.set(USAGE_SPIKE_ALERT_THRESHOLD_PCT_KEY, DEFAULT_USAGE_SPIKE_ALERT_THRESHOLD_PCT);
   await store.set(UI_SCALE_KEY, DEFAULT_UI_SCALE);

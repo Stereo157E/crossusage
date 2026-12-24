@@ -12,6 +12,7 @@ import {
   DEFAULT_SHOW_TRAY_INSIGHT,
   DEFAULT_SHOW_TOTAL_SPEND,
   DEFAULT_TOTAL_SPEND_METRIC,
+  DEFAULT_START_HIDDEN,
   DEFAULT_START_ON_LOGIN,
   DEFAULT_THEME_MODE,
   DEFAULT_UI_LAYOUT,
@@ -23,6 +24,7 @@ import {
   DEFAULT_USAGE_ALERT_ENABLED,
   DEFAULT_USAGE_ALERT_SOUND,
   DEFAULT_USAGE_PACE_ALERT_ENABLED,
+  DEFAULT_USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED,
   DEFAULT_USAGE_SPIKE_ALERT_ENABLED,
   DEFAULT_USAGE_SPIKE_ALERT_THRESHOLD_PCT,
   DEFAULT_USAGE_ALERT_THRESHOLD,
@@ -55,6 +57,7 @@ type AppPreferencesStore = {
   appLocale: AppLocale
   displayCurrency: DisplayCurrency
   globalShortcut: GlobalShortcut
+  startHidden: boolean
   startOnLogin: boolean
   showAccountIdentity: boolean
   menubarIconStyle: MenubarIconStyle
@@ -69,6 +72,7 @@ type AppPreferencesStore = {
   customUsageAlertThreshold: number | null
   usageAlertSound: UsageAlertSound
   usagePaceAlertEnabled: boolean
+  usageUseItOrLoseItAlertEnabled: boolean
   usageSpikeAlertEnabled: boolean
   usageSpikeAlertThresholdPct: UsageSpikeAlertThresholdPct
   reduceAnimations: boolean
@@ -85,6 +89,7 @@ type AppPreferencesStore = {
   setAppLocale: (value: AppLocale) => void
   setDisplayCurrency: (value: DisplayCurrency) => void
   setGlobalShortcut: (value: GlobalShortcut) => void
+  setStartHidden: (value: boolean) => void
   setStartOnLogin: (value: boolean) => void
   setShowAccountIdentity: (value: boolean) => void
   setMenubarIconStyle: (value: MenubarIconStyle) => void
@@ -99,6 +104,7 @@ type AppPreferencesStore = {
   setCustomUsageAlertThreshold: (value: number | null) => void
   setUsageAlertSound: (value: UsageAlertSound) => void
   setUsagePaceAlertEnabled: (value: boolean) => void
+  setUsageUseItOrLoseItAlertEnabled: (value: boolean) => void
   setUsageSpikeAlertEnabled: (value: boolean) => void
   setUsageSpikeAlertThresholdPct: (value: UsageSpikeAlertThresholdPct) => void
   setReduceAnimations: (value: boolean) => void
@@ -118,6 +124,7 @@ const initialState = {
   appLocale: DEFAULT_APP_LOCALE,
   displayCurrency: DEFAULT_DISPLAY_CURRENCY,
   globalShortcut: DEFAULT_GLOBAL_SHORTCUT,
+  startHidden: DEFAULT_START_HIDDEN,
   startOnLogin: DEFAULT_START_ON_LOGIN,
   showAccountIdentity: DEFAULT_SHOW_ACCOUNT_IDENTITY,
   menubarIconStyle: DEFAULT_MENUBAR_ICON_STYLE,
@@ -132,6 +139,7 @@ const initialState = {
   customUsageAlertThreshold: DEFAULT_USAGE_ALERT_CUSTOM_THRESHOLD,
   usageAlertSound: DEFAULT_USAGE_ALERT_SOUND,
   usagePaceAlertEnabled: DEFAULT_USAGE_PACE_ALERT_ENABLED,
+  usageUseItOrLoseItAlertEnabled: DEFAULT_USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED,
   usageSpikeAlertEnabled: DEFAULT_USAGE_SPIKE_ALERT_ENABLED,
   usageSpikeAlertThresholdPct: DEFAULT_USAGE_SPIKE_ALERT_THRESHOLD_PCT,
   reduceAnimations: DEFAULT_REDUCE_ANIMATIONS,
@@ -151,6 +159,7 @@ export const useAppPreferencesStore = create<AppPreferencesStore>((set) => ({
   setAppLocale: (value) => set({ appLocale: value }),
   setDisplayCurrency: (value) => set({ displayCurrency: value }),
   setGlobalShortcut: (value) => set({ globalShortcut: value }),
+  setStartHidden: (value) => set({ startHidden: value }),
   setStartOnLogin: (value) => set({ startOnLogin: value }),
   setShowAccountIdentity: (value) => set({ showAccountIdentity: value }),
   setMenubarIconStyle: (value) => set({ menubarIconStyle: value }),
@@ -165,6 +174,7 @@ export const useAppPreferencesStore = create<AppPreferencesStore>((set) => ({
   setCustomUsageAlertThreshold: (value) => set({ customUsageAlertThreshold: value }),
   setUsageAlertSound: (value) => set({ usageAlertSound: value }),
   setUsagePaceAlertEnabled: (value) => set({ usagePaceAlertEnabled: value }),
+  setUsageUseItOrLoseItAlertEnabled: (value) => set({ usageUseItOrLoseItAlertEnabled: value }),
   setUsageSpikeAlertEnabled: (value) => set({ usageSpikeAlertEnabled: value }),
   setUsageSpikeAlertThresholdPct: (value) => set({ usageSpikeAlertThresholdPct: value }),
   setReduceAnimations: (value) => set({ reduceAnimations: value }),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { invoke, isTauri } from "@tauri-apps/api/core"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -53,42 +53,54 @@ function fmtNum(n: number): string {
 type CursorUsageStatsPanelProps = {
   className?: string
   pluginId?: string
+  instanceId?: string
 }
 
 export function CursorUsageStatsPanel({
   className,
   pluginId = "cursor",
+  instanceId,
 }: CursorUsageStatsPanelProps) {
   const [preset, setPreset] = useState<RangePreset>("mtd")
   const [group, setGroup] = useState<GroupMode>("model")
   const [data, setData] = useState<UsageStatsPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const requestIdRef = useRef(0)
 
   const load = useCallback(async () => {
     if (!isTauri()) return
+    const requestId = ++requestIdRef.current
     const range = presetRange(preset)
     setLoading(true)
     setError(null)
     try {
       const result = await invoke<UsageStatsPayload>("query_cursor_usage_stats", {
         pluginId,
+        instanceId: instanceId ?? pluginId,
         since: range.since,
         until: range.until,
         group,
       })
+      if (requestIdRef.current !== requestId) return
       setData(result)
     } catch (e) {
+      if (requestIdRef.current !== requestId) return
       console.error("query_cursor_usage_stats:", e)
       setData(null)
       setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (requestIdRef.current === requestId) {
+        setLoading(false)
+      }
     }
-  }, [pluginId, preset, group])
+  }, [pluginId, instanceId, preset, group])
 
   useEffect(() => {
     void load()
+    return () => {
+      requestIdRef.current += 1
+    }
   }, [load])
 
   if (!isTauri()) return null

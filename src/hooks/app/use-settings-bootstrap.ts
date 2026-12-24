@@ -19,6 +19,7 @@ import {
   DEFAULT_USAGE_ALERT_ENABLED,
   DEFAULT_USAGE_ALERT_SOUND,
   DEFAULT_USAGE_PACE_ALERT_ENABLED,
+  DEFAULT_USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED,
   DEFAULT_USAGE_SPIKE_ALERT_ENABLED,
   DEFAULT_USAGE_SPIKE_ALERT_THRESHOLD_PCT,
   DEFAULT_USAGE_ALERT_THRESHOLD,
@@ -28,6 +29,7 @@ import {
   DEFAULT_SHOW_ACCOUNT_IDENTITY,
   DEFAULT_SHOW_TRAY_ICON,
   DEFAULT_SHOW_TRAY_INSIGHT,
+  DEFAULT_START_HIDDEN,
   DEFAULT_START_ON_LOGIN,
   DEFAULT_THEME_MODE,
   DEFAULT_UI_LAYOUT,
@@ -42,11 +44,13 @@ import {
   loadUsageAlertEnabled,
   loadUsageAlertSound,
   loadUsagePaceAlertEnabled,
+  loadUsageUseItOrLoseItAlertEnabled,
   loadUsageSpikeAlertEnabled,
   loadUsageSpikeAlertThresholdPct,
   loadUsageAlertThreshold,
   loadMenubarIconStyle,
   migrateLegacyTraySettings,
+  migrateAntigravityProviders,
   migrateWindsurfToDevin,
   loadPreferMenubarWeeklyLimit,
   loadPluginSettings,
@@ -56,6 +60,7 @@ import {
   loadShowTrayInsight,
   loadShowTotalSpend,
   loadTotalSpendMetric,
+  loadStartHidden,
   loadStartOnLogin,
   loadThemeMode,
   loadUILayout,
@@ -103,6 +108,7 @@ type UseSettingsBootstrapArgs = {
   setAppLocale: (value: AppLocale) => void
   setDisplayCurrency: (value: DisplayCurrency) => void
   setGlobalShortcut: (value: GlobalShortcut) => void
+  setStartHidden: (value: boolean) => void
   setStartOnLogin: (value: boolean) => void
   setShowAccountIdentity: (value: boolean) => void
   setMenubarIconStyle: (value: MenubarIconStyle) => void
@@ -117,6 +123,7 @@ type UseSettingsBootstrapArgs = {
   setCustomUsageAlertThreshold: (value: number | null) => void
   setUsageAlertSound: (value: UsageAlertSound) => void
   setUsagePaceAlertEnabled: (value: boolean) => void
+  setUsageUseItOrLoseItAlertEnabled: (value: boolean) => void
   setUsageSpikeAlertEnabled: (value: boolean) => void
   setUsageSpikeAlertThresholdPct: (value: import("@/lib/settings").UsageSpikeAlertThresholdPct) => void
   setOnboardingComplete: (value: boolean) => void
@@ -138,6 +145,7 @@ export function useSettingsBootstrap({
   setAppLocale,
   setDisplayCurrency,
   setGlobalShortcut,
+  setStartHidden,
   setStartOnLogin,
   setShowAccountIdentity,
   setMenubarIconStyle,
@@ -152,6 +160,7 @@ export function useSettingsBootstrap({
   setCustomUsageAlertThreshold,
   setUsageAlertSound,
   setUsagePaceAlertEnabled,
+  setUsageUseItOrLoseItAlertEnabled,
   setUsageSpikeAlertEnabled,
   setUsageSpikeAlertThresholdPct,
   setOnboardingComplete,
@@ -182,7 +191,9 @@ export function useSettingsBootstrap({
         setPluginsMeta(availablePlugins)
 
         const storedSettings = await loadPluginSettings()
-        const migratedSettings = migrateWindsurfToDevin(storedSettings)
+        const migratedSettings = migrateAntigravityProviders(
+          migrateWindsurfToDevin(storedSettings),
+        )
 
         let onboardingDone = false
         try {
@@ -322,6 +333,13 @@ export function useSettingsBootstrap({
           console.error("Failed to load start on login:", error)
         }
 
+        let storedStartHidden = DEFAULT_START_HIDDEN
+        try {
+          storedStartHidden = await loadStartHidden()
+        } catch (error) {
+          console.error("Failed to load start hidden:", error)
+        }
+
         let storedShowAccountIdentity = DEFAULT_SHOW_ACCOUNT_IDENTITY
         try {
           storedShowAccountIdentity = await loadShowAccountIdentity()
@@ -431,6 +449,13 @@ export function useSettingsBootstrap({
           console.error("Failed to load usage pace alert enabled:", error)
         }
 
+        let storedUsageUseItOrLoseItAlertEnabled = DEFAULT_USAGE_USE_IT_OR_LOSE_IT_ALERT_ENABLED
+        try {
+          storedUsageUseItOrLoseItAlertEnabled = await loadUsageUseItOrLoseItAlertEnabled()
+        } catch (error) {
+          console.error("Failed to load use-it-or-lose-it alert enabled:", error)
+        }
+
         let storedUsageSpikeAlertEnabled = DEFAULT_USAGE_SPIKE_ALERT_ENABLED
         try {
           storedUsageSpikeAlertEnabled = await loadUsageSpikeAlertEnabled()
@@ -458,6 +483,7 @@ export function useSettingsBootstrap({
           setDisplayCurrency(storedDisplayCurrency)
           setGlobalShortcut(storedGlobalShortcut)
           setStartOnLogin(storedStartOnLogin)
+          setStartHidden(storedStartHidden)
           setShowAccountIdentity(storedShowAccountIdentity)
           setShowTrayIcon(storedShowTrayIcon)
           setShowTrayInsight(storedShowTrayInsight)
@@ -471,6 +497,7 @@ export function useSettingsBootstrap({
           setCustomUsageAlertThreshold(storedUsageAlertCustomThreshold)
           setUsageAlertSound(storedUsageAlertSound)
           setUsagePaceAlertEnabled(storedUsagePaceAlertEnabled)
+          setUsageUseItOrLoseItAlertEnabled(storedUsageUseItOrLoseItAlertEnabled)
           setUsageSpikeAlertEnabled(storedUsageSpikeAlertEnabled)
           setUsageSpikeAlertThresholdPct(storedUsageSpikeAlertThresholdPct)
           setOnboardingComplete(onboardingDone)
@@ -517,6 +544,7 @@ export function useSettingsBootstrap({
     setShowTotalSpend,
     setTotalSpendMetric,
     setOnboardingComplete,
+    setStartHidden,
     setStartOnLogin,
     setShowAccountIdentity,
     setThemeMode,

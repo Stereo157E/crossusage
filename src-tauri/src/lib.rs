@@ -21,6 +21,7 @@ mod popover_platform;
 mod tray;
 #[cfg(target_os = "linux")]
 mod tray_linux;
+mod tray_hover;
 #[cfg(target_os = "macos")]
 mod webkit_config;
 
@@ -44,6 +45,35 @@ use uuid::Uuid;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const GLOBAL_SHORTCUT_STORE_KEY: &str = "globalShortcut";
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+const START_HIDDEN_STORE_KEY: &str = "startHidden";
+
+/// Only an explicit `true` hides the window. A missing or non-boolean value keeps
+/// the historical Windows/Linux behavior of showing the main window on launch.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn start_hidden_from_setting(value: Option<&serde_json::Value>) -> bool {
+    matches!(value, Some(serde_json::Value::Bool(true)))
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn should_show_main_window_on_launch(start_hidden: bool) -> bool {
+    !start_hidden
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn load_start_hidden(app: &tauri::AppHandle) -> bool {
+    use tauri_plugin_store::StoreExt;
+
+    match app.store("settings.json") {
+        Ok(store) => start_hidden_from_setting(store.get(START_HIDDEN_STORE_KEY).as_ref()),
+        Err(error) => {
+            log::warn!(
+                "startHidden: settings store unavailable ({error}); showing the main window"
+            );
+            false
+        }
+    }
+}
 const DAILY_ACTIVE_TRACKED_DAY_KEY: &str = "analytics.daily_active_day";
 const DAILY_ACTIVE_EVENT_NAME: &str = "app_started";
 const MAX_CONCURRENT_PROBES: usize = 4;
@@ -957,7 +987,7 @@ fn run_and_emit_probe(
                     {
                         log::debug!("usage history append: {}", e);
                     }
-                    crossusage_core::plugin_engine::host_api::post_probe_ccusage_daily(
+                    crossusage_core::cli_usage_scanners::post_probe_local_usage_daily(
                         history_dir,
                         &plugin_id,
                         &output.display_name,
@@ -1025,12 +1055,15 @@ pub(crate) fn resolve_log_file_path(app_handle: &tauri::AppHandle) -> Result<Str
 }
 
 #[tauri::command]
-fn codex_claim_reset_credit(
+async fn codex_claim_reset_credit(
     state: tauri::State<'_, Mutex<AppState>>,
     app_handle: tauri::AppHandle,
     expires_at_iso: String,
     redeem_request_id: String,
     plugin_id: Option<String>,
+    claim_id: Option<String>,
+    reset_type: Option<String>,
+    grant_type: Option<String>,
 ) -> Result<String, String> {
     let instance_id = plugin_id
         .as_deref()
@@ -1047,64 +1080,80 @@ fn codex_claim_reset_credit(
         )
     };
 
-    let account = provider_accounts::get_account(&app_data_dir, &instance_id)
-        .ok()
-        .flatten();
-    let base_provider_id = account
-        .as_ref()
-        .map(|entry| entry.base_provider_id.clone())
-        .filter(|base| !base.is_empty())
-        .unwrap_or_else(|| {
-            instance_id
-                .split_once(':')
-                .map(|(base, _)| base.to_string())
-                .unwrap_or_else(|| {
-                    if instance_id.starts_with("codex") {
-                        "codex".to_string()
-                    } else {
-                        instance_id.clone()
-                    }
-                })
+    tauri::async_runtime::spawn_blocking(move || {
+        let account = provider_accounts::get_account(&app_data_dir, &instance_id)
+            .ok()
+            .flatten();
+        let base_provider_id = account
+            .as_ref()
+            .map(|entry| entry.base_provider_id.clone())
+            .filter(|base| !base.is_empty())
+            .unwrap_or_else(|| {
+                instance_id
+                    .split_once(':')
+                    .map(|(base, _)| base.to_string())
+                    .unwrap_or_else(|| {
+                        if instance_id.starts_with("codex") {
+                            "codex".to_string()
+                        } else {
+                            instance_id.clone()
+                        }
+                    })
+            });
+
+        if !matches!(base_provider_id.as_str(), "codex" | "claude" | "zai") {
+            return Err(format!(
+                "reset credit claim is not supported for {}",
+                base_provider_id
+            ));
+        }
+
+        let plugin = plugins
+            .into_iter()
+            .find(|p| p.manifest.id == base_provider_id)
+            .ok_or_else(|| format!("{} plugin not loaded", base_provider_id))?;
+
+        let credential = account
+            .as_ref()
+            .map(|entry| entry.credential.clone())
+            .filter(|credential| !credential.is_empty());
+        let label = account
+            .as_ref()
+            .map(|entry| entry.label.clone())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| instance_id.clone());
+        let account_context = provider_accounts::ProviderAccountContext {
+            instance_id: instance_id.clone(),
+            base_provider_id,
+            label,
+            credential,
+            store_path: Some(provider_accounts::store_path(&app_data_dir)),
+        };
+
+        let mut args = serde_json::json!({
+            "expiresAtIso": expires_at_iso,
+            "redeemRequestId": redeem_request_id,
         });
-
-    if base_provider_id != "codex" {
-        return Err("reset credit claim is only supported for Codex".to_string());
-    }
-
-    let plugin = plugins
-        .into_iter()
-        .find(|p| p.manifest.id == base_provider_id || p.manifest.id == "codex")
-        .ok_or_else(|| "codex plugin not loaded".to_string())?;
-
-    let credential = account
-        .as_ref()
-        .map(|entry| entry.credential.clone())
-        .filter(|credential| !credential.is_empty());
-    let label = account
-        .as_ref()
-        .map(|entry| entry.label.clone())
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| instance_id.clone());
-    let account_context = provider_accounts::ProviderAccountContext {
-        instance_id: instance_id.clone(),
-        base_provider_id,
-        label,
-        credential,
-        store_path: Some(provider_accounts::store_path(&app_data_dir)),
-    };
-
-    let args = serde_json::json!({
-        "expiresAtIso": expires_at_iso,
-        "redeemRequestId": redeem_request_id,
-    });
-    plugin_engine::runtime::run_plugin_action(
-        &plugin,
-        &app_data_dir,
-        &version,
-        "claimResetCredit",
-        &args.to_string(),
-        Some(account_context),
-    )
+        if let Some(id) = claim_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            args["claimId"] = serde_json::Value::String(id.to_string());
+        }
+        if let Some(rt) = reset_type.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            args["resetType"] = serde_json::Value::String(rt.to_string());
+        }
+        if let Some(gt) = grant_type.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            args["grantType"] = serde_json::Value::String(gt.to_string());
+        }
+        plugin_engine::runtime::run_plugin_action(
+            &plugin,
+            &app_data_dir,
+            &version,
+            "claimResetCredit",
+            &args.to_string(),
+            Some(account_context),
+        )
+    })
+    .await
+    .map_err(|e| format!("claim task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1172,8 +1221,25 @@ fn update_tray_usage_summary(summary: String) {
 }
 
 #[tauri::command]
-fn get_support_bundle_json(app_handle: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    support_bundle::build_support_bundle(&app_handle)
+fn set_tray_hover_model(app: tauri::AppHandle, model: tray_hover::TrayHoverModel) {
+    tray_hover::set_model(&app, model);
+}
+
+#[tauri::command]
+fn set_tray_hover_size(app: tauri::AppHandle, width: f64, height: f64) {
+    tray_hover::set_size(&app, width, height);
+}
+
+#[tauri::command]
+fn tray_hover_model() -> tray_hover::TrayHoverModel {
+    tray_hover::model()
+}
+
+#[tauri::command]
+async fn get_support_bundle_json(app_handle: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || support_bundle::build_support_bundle(&app_handle))
+        .await
+        .map_err(|e| format!("support bundle task failed: {e}"))?
 }
 
 fn persist_usage_history_enabled(app: &tauri::AppHandle) -> bool {
@@ -1239,26 +1305,94 @@ fn list_usage_daily(
     .map_err(|e| e.to_string())
 }
 
+fn resolve_cursor_usage_stats_target(
+    app_data_dir: &std::path::Path,
+    plugin_id: Option<&str>,
+    instance_id: Option<&str>,
+) -> Result<(String, Option<crossusage_core::cursor_usage_export::CursorExportAccount>), String> {
+    let normalized_plugin_id = plugin_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let normalized_instance_id = instance_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let mut resolved_plugin_id = normalized_plugin_id.unwrap_or_else(|| {
+        normalized_instance_id
+            .as_deref()
+            .and_then(|id| {
+                let candidate = id.split_once(':').map(|(base, _)| base).unwrap_or(id);
+                crossusage_core::cursor_paths::CursorInstall::from_plugin_id(candidate)
+                    .map(|_| candidate.to_string())
+            })
+            .unwrap_or_else(|| "cursor".to_string())
+    });
+
+    let export_account = if let Some(ref inst_id) = normalized_instance_id {
+        let store_path = provider_accounts::store_path(app_data_dir);
+        if let Some(account) = provider_accounts::get_account(app_data_dir, inst_id)
+            .map_err(|e| e.to_string())?
+        {
+            if !account.base_provider_id.trim().is_empty() {
+                resolved_plugin_id = account.base_provider_id.trim().to_string();
+            }
+            crossusage_core::cursor_usage_export::CursorExportAccount::from_stored_account(
+                &account,
+                Some(store_path),
+            )
+        } else if inst_id != &resolved_plugin_id {
+            Some(crossusage_core::cursor_usage_export::CursorExportAccount {
+                instance_id: inst_id.clone(),
+                access_token: None,
+                refresh_token: None,
+                store_path: Some(store_path),
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    Ok((resolved_plugin_id, export_account))
+}
+
 #[tauri::command]
-fn query_cursor_usage_stats(
+async fn query_cursor_usage_stats(
+    state: tauri::State<'_, Mutex<AppState>>,
     plugin_id: Option<String>,
+    instance_id: Option<String>,
     since: Option<String>,
     until: Option<String>,
     group: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let plugin_id = plugin_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("cursor");
-    let payload = crossusage_core::cursor_usage_export::query_usage_stats(
-        plugin_id,
-        since.as_deref(),
-        until.as_deref(),
-        group.as_deref().unwrap_or("model"),
-    )
-    .map_err(|e| e.to_string())?;
-    serde_json::to_value(payload).map_err(|e| e.to_string())
+    let app_data_dir = state
+        .lock()
+        .map_err(|e| e.to_string())?
+        .app_data_dir
+        .clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let (resolved_plugin_id, export_account) = resolve_cursor_usage_stats_target(
+            &app_data_dir,
+            plugin_id.as_deref(),
+            instance_id.as_deref(),
+        )?;
+
+        let payload = crossusage_core::cursor_usage_export::query_usage_stats_for_account(
+            &resolved_plugin_id,
+            export_account.as_ref(),
+            since.as_deref(),
+            until.as_deref(),
+            group.as_deref().unwrap_or("model"),
+        )
+        .map_err(|e| e.to_string())?;
+        serde_json::to_value(payload).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("cursor usage stats task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1444,6 +1578,9 @@ pub fn run() {
             tray_linux::set_linux_tray_icon,
             #[cfg(target_os = "linux")]
             tray_linux::set_linux_tray_tooltip,
+            set_tray_hover_model,
+            set_tray_hover_size,
+            tray_hover_model,
             set_tray_restart_label,
             tray::consume_pending_tray_navigation,
             update_global_shortcut
@@ -1506,13 +1643,17 @@ pub fn run() {
 
             tray::create(app.handle())?;
 
-            // Main window defaults to `visible: false` in `tauri.conf.json`. Windows already
-            // shows it here; Linux needs the same so `tauri dev` is usable without hunting the
-            // tray first (especially when the shell job is easy to confuse with a crash).
+            // Main window defaults to `visible: false` in `tauri.conf.json`. Windows and Linux
+            // show it here unless `startHidden` is set, so a first launch is visible without
+            // hunting the tray (especially when a shell job is easy to confuse with a crash).
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             {
                 panel::init(app.handle())?;
-                panel::show_panel(app.handle());
+                if should_show_main_window_on_launch(load_start_hidden(app.handle())) {
+                    panel::show_panel(app.handle());
+                } else {
+                    log::info!("startHidden is set; leaving the main window in the tray");
+                }
             }
 
             // This fork has no signed update channel yet. Do not register the
@@ -1575,9 +1716,12 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        DAILY_ACTIVE_TRACKED_DAY_KEY, seconds_until_next_utc_day, should_track_daily_active,
+        DAILY_ACTIVE_TRACKED_DAY_KEY, resolve_cursor_usage_stats_target,
+        seconds_until_next_utc_day, should_show_main_window_on_launch, should_track_daily_active,
+        start_hidden_from_setting,
     };
     use chrono::TimeZone;
+    use crossusage_core::provider_accounts::{self, ProviderAccount, ProviderCredential};
 
     #[test]
     fn should_track_when_no_previous_day() {
@@ -1606,5 +1750,114 @@ mod tests {
         let now = chrono::Utc.with_ymd_and_hms(2026, 2, 12, 23, 59, 50).unwrap();
 
         assert_eq!(seconds_until_next_utc_day(now), 10);
+    }
+
+    #[test]
+    fn missing_non_default_cursor_account_stays_isolated() {
+        let dir = std::env::temp_dir().join(format!(
+            "crossusage-cursor-stats-missing-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let (plugin_id, account) =
+            resolve_cursor_usage_stats_target(&dir, Some("cursor"), Some("cursor:work")).unwrap();
+        assert_eq!(plugin_id, "cursor");
+        let account = account.expect("missing non-default account must force an isolated override");
+        assert_eq!(account.instance_id, "cursor:work");
+        assert_eq!(account.access_token, None);
+        assert_eq!(account.refresh_token, None);
+        let err = crossusage_core::cursor_usage_export::query_usage_stats_for_account(
+            &plugin_id,
+            Some(&account),
+            Some("20260101"),
+            Some("20260102"),
+            "model",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Re-authenticate"));
+
+        let (nightly_plugin_id, nightly_account) =
+            resolve_cursor_usage_stats_target(&dir, None, Some("cursor-nightly:work")).unwrap();
+        assert_eq!(nightly_plugin_id, "cursor-nightly");
+        let nightly_account = nightly_account
+            .expect("missing non-default nightly account must force an isolated override");
+        assert_eq!(nightly_account.instance_id, "cursor-nightly:work");
+        assert_eq!(nightly_account.access_token, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn default_cursor_account_without_store_row_uses_default_auth() {
+        let dir = std::env::temp_dir().join(format!(
+            "crossusage-cursor-stats-default-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let (plugin_id, account) =
+            resolve_cursor_usage_stats_target(&dir, Some("cursor"), Some("cursor")).unwrap();
+        assert_eq!(plugin_id, "cursor");
+        assert!(account.is_none());
+
+        let (nightly_plugin_id, nightly_account) =
+            resolve_cursor_usage_stats_target(&dir, None, Some("cursor-nightly")).unwrap();
+        assert_eq!(nightly_plugin_id, "cursor-nightly");
+        assert!(nightly_account.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stored_non_default_cursor_account_uses_saved_credentials() {
+        let dir = std::env::temp_dir().join(format!(
+            "crossusage-cursor-stats-stored-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        provider_accounts::upsert_account(
+            &dir,
+            ProviderAccount {
+                instance_id: "cursor:work".to_string(),
+                base_provider_id: "cursor".to_string(),
+                label: "Work".to_string(),
+                credential: ProviderCredential {
+                    access_token: Some("work-token".to_string()),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+
+        let (plugin_id, account) =
+            resolve_cursor_usage_stats_target(&dir, Some("cursor"), Some("cursor:work")).unwrap();
+        assert_eq!(plugin_id, "cursor");
+        let account = account.expect("stored non-default account should resolve");
+        assert_eq!(account.instance_id, "cursor:work");
+        assert_eq!(account.access_token.as_deref(), Some("work-token"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_start_hidden_setting_shows_the_window() {
+        assert!(!start_hidden_from_setting(None));
+        assert!(should_show_main_window_on_launch(false));
+    }
+
+    #[test]
+    fn start_hidden_true_keeps_the_window_closed() {
+        let value = serde_json::Value::Bool(true);
+        assert!(start_hidden_from_setting(Some(&value)));
+        assert!(!should_show_main_window_on_launch(true));
+    }
+
+    #[test]
+    fn non_boolean_start_hidden_setting_shows_the_window() {
+        let value = serde_json::Value::String("yes".to_string());
+        assert!(!start_hidden_from_setting(Some(&value)));
+        assert!(should_show_main_window_on_launch(false));
     }
 }

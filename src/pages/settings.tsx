@@ -996,7 +996,7 @@ function UsageHistorySection() {
       <p className="text-sm text-muted-foreground mb-2">
         Optional local SQLite history on this device — never uploaded. With saving enabled:{" "}
         <strong>quota snapshots</strong> after each successful refresh (~one per account per 32s), plus{" "}
-        <strong>daily token totals</strong> from Claude/Codex local logs (ccusage) and Cursor local transcripts (token counts only — no dollar cost in export).
+        <strong>daily token totals</strong> from local CLI logs and Cursor local transcripts (token counts only — no dollar cost in export).
         For Cursor billing dollars, use the Cursor detail page → Billing usage table.
       </p>
       <label className={`flex items-center gap-2 text-sm select-none text-foreground mb-3 rounded-md transition-colors motion-reduce:transition-none ${highlighted ? "bg-primary/10 ring-2 ring-primary ring-offset-4 ring-offset-background" : ""}`}>
@@ -1245,6 +1245,8 @@ interface SettingsPageProps {
   traySettingsPreview: TraySettingsPreview;
   globalShortcut: GlobalShortcut;
   onGlobalShortcutChange: (value: GlobalShortcut) => void;
+  startHidden: boolean;
+  onStartHiddenChange: (value: boolean) => void;
   startOnLogin: boolean;
   onStartOnLoginChange: (value: boolean) => void;
   startOnLoginError?: string | null;
@@ -1258,6 +1260,8 @@ interface SettingsPageProps {
   onUsageAlertSoundChange: (value: UsageAlertSound) => void;
   usagePaceAlertEnabled: boolean;
   onUsagePaceAlertEnabledChange: (value: boolean) => void;
+  usageUseItOrLoseItAlertEnabled?: boolean;
+  onUsageUseItOrLoseItAlertEnabledChange?: (value: boolean) => void;
   usageSpikeAlertEnabled: boolean;
   onUsageSpikeAlertEnabledChange: (value: boolean) => void;
   usageSpikeAlertThresholdPct: import("@/lib/settings").UsageSpikeAlertThresholdPct;
@@ -1305,6 +1309,8 @@ export function SettingsPage({
   traySettingsPreview,
   globalShortcut,
   onGlobalShortcutChange,
+  startHidden,
+  onStartHiddenChange,
   startOnLogin,
   onStartOnLoginChange,
   startOnLoginError,
@@ -1318,6 +1324,8 @@ export function SettingsPage({
   onUsageAlertSoundChange,
   usagePaceAlertEnabled,
   onUsagePaceAlertEnabledChange,
+  usageUseItOrLoseItAlertEnabled = false,
+  onUsageUseItOrLoseItAlertEnabledChange,
   usageSpikeAlertEnabled,
   onUsageSpikeAlertEnabledChange,
   usageSpikeAlertThresholdPct,
@@ -1916,6 +1924,21 @@ export function SettingsPage({
           </p>
         ) : null}
       </section>
+      <section>
+        <h3 className="text-lg font-semibold mb-0">Start hidden</h3>
+        <p className="text-sm text-muted-foreground mb-2">
+          Leave the window closed when CrossUsage launches, including at sign-in.
+          It stays in the tray until you open it. This applies the next time the app starts.
+        </p>
+        <label className="flex items-center gap-2 text-sm select-none text-foreground">
+          <Checkbox
+            key={`start-hidden-${startHidden}`}
+            checked={startHidden}
+            onCheckedChange={(checked) => onStartHiddenChange(checked === true)}
+          />
+          Start hidden
+        </label>
+      </section>
       <InsightsSection />
       <ProductPollsSection />
       <LocalApiSection />
@@ -2094,6 +2117,14 @@ export function SettingsPage({
                 onCheckedChange={(checked) => onUsagePaceAlertEnabledChange(checked === true)}
               />
               Warn when on pace to run out before reset
+            </label>
+            <label className="flex items-center gap-2 text-sm select-none text-foreground">
+              <Checkbox
+                key={`usage-use-it-or-lose-it-alert-enabled-${usageUseItOrLoseItAlertEnabled}`}
+                checked={usageUseItOrLoseItAlertEnabled}
+                onCheckedChange={(checked) => onUsageUseItOrLoseItAlertEnabledChange?.(checked === true)}
+              />
+              Use it or lose it (over 50% left within 24h of reset)
             </label>
             <label className="flex items-center gap-2 text-sm select-none text-foreground">
               <Checkbox

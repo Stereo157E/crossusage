@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "crossusage"
-version = "1.6.1"
+version = "1.7.0"
 dependencies = [
  "chrono",
  "crossusage-core",
@@ -1190,11 +1190,12 @@ dependencies = [
  "tokio",
  "uuid",
  "window-vibrancy 0.5.3",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "crossusage-cli"
-version = "1.6.1"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1219,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "crossusage-core"
-version = "1.6.1"
+version = "1.7.0"
 dependencies = [
  "aes",
  "aes-gcm",

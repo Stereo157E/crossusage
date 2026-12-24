@@ -58,6 +58,7 @@ export type AppContentActionProps = {
   onPreferMenubarWeeklyLimitChange: (value: boolean) => void
   traySettingsPreview: TraySettingsPreview
   onGlobalShortcutChange: (value: GlobalShortcut) => void
+  onStartHiddenChange: (value: boolean) => void
   onStartOnLoginChange: (value: boolean) => void
   startOnLoginError?: string | null
   onUsageAlertEnabledChange: (value: boolean) => void
@@ -65,6 +66,7 @@ export type AppContentActionProps = {
   onUsageAlertCustomThresholdChange: (value: number | null) => void
   onUsageAlertSoundChange: (value: UsageAlertSound) => void
   onUsagePaceAlertEnabledChange: (value: boolean) => void
+  onUsageUseItOrLoseItAlertEnabledChange: (value: boolean) => void
   onUsageSpikeAlertEnabledChange: (value: boolean) => void
   onUsageSpikeAlertThresholdPctChange: (value: import("@/lib/settings").UsageSpikeAlertThresholdPct) => void
   onUIScaleChange: (value: UIScale) => void
@@ -104,6 +106,7 @@ export function AppContent({
   onPreferMenubarWeeklyLimitChange,
   traySettingsPreview,
   onGlobalShortcutChange,
+  onStartHiddenChange,
   onStartOnLoginChange,
   startOnLoginError,
   onUsageAlertEnabledChange,
@@ -111,6 +114,7 @@ export function AppContent({
   onUsageAlertCustomThresholdChange,
   onUsageAlertSoundChange,
   onUsagePaceAlertEnabledChange,
+  onUsageUseItOrLoseItAlertEnabledChange,
   onUsageSpikeAlertEnabledChange,
   onUsageSpikeAlertThresholdPctChange,
   onUIScaleChange,
@@ -140,12 +144,14 @@ export function AppContent({
     autoUpdateInterval,
     globalShortcut,
     themeMode,
+    startHidden,
     startOnLogin,
     usageAlertEnabled,
     usageAlertThreshold,
     customUsageAlertThreshold,
     usageAlertSound,
     usagePaceAlertEnabled,
+    usageUseItOrLoseItAlertEnabled,
     usageSpikeAlertEnabled,
     usageSpikeAlertThresholdPct,
     uiScale,
@@ -164,12 +170,14 @@ export function AppContent({
       autoUpdateInterval: state.autoUpdateInterval,
       globalShortcut: state.globalShortcut,
       themeMode: state.themeMode,
+      startHidden: state.startHidden,
       startOnLogin: state.startOnLogin,
       usageAlertEnabled: state.usageAlertEnabled,
       usageAlertThreshold: state.usageAlertThreshold,
       customUsageAlertThreshold: state.customUsageAlertThreshold,
       usageAlertSound: state.usageAlertSound,
       usagePaceAlertEnabled: state.usagePaceAlertEnabled,
+      usageUseItOrLoseItAlertEnabled: state.usageUseItOrLoseItAlertEnabled,
       usageSpikeAlertEnabled: state.usageSpikeAlertEnabled,
       usageSpikeAlertThresholdPct: state.usageSpikeAlertThresholdPct,
       uiScale: state.uiScale,
@@ -242,6 +250,8 @@ export function AppContent({
         traySettingsPreview={traySettingsPreview}
         globalShortcut={globalShortcut}
         onGlobalShortcutChange={onGlobalShortcutChange}
+        startHidden={startHidden}
+        onStartHiddenChange={onStartHiddenChange}
         startOnLogin={startOnLogin}
         onStartOnLoginChange={onStartOnLoginChange}
         startOnLoginError={startOnLoginError}
@@ -255,6 +265,8 @@ export function AppContent({
         onUsageAlertSoundChange={onUsageAlertSoundChange}
         usagePaceAlertEnabled={usagePaceAlertEnabled}
         onUsagePaceAlertEnabledChange={onUsagePaceAlertEnabledChange}
+        usageUseItOrLoseItAlertEnabled={usageUseItOrLoseItAlertEnabled}
+        onUsageUseItOrLoseItAlertEnabledChange={onUsageUseItOrLoseItAlertEnabledChange}
         usageSpikeAlertEnabled={usageSpikeAlertEnabled}
         onUsageSpikeAlertEnabledChange={onUsageSpikeAlertEnabledChange}
         usageSpikeAlertThresholdPct={usageSpikeAlertThresholdPct}

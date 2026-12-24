@@ -93,12 +93,13 @@ export function ModernShell({
   const pollsVisitNonce = useProductPollsStore((s) => s.pollsVisitNonce)
   useTrayRestartBridge(updateStatus, onUpdateInstall)
 
-  const { themeMode, displayMode, resetTimerDisplayMode, modernDensity, displayCurrency, exchangeRatesRevision, showTotalSpend, reduceAnimations } =
+  const { themeMode, displayMode, resetTimerDisplayMode, timeFormatMode, modernDensity, displayCurrency, exchangeRatesRevision, showTotalSpend, reduceAnimations } =
     useAppPreferencesStore(
     useShallow((s) => ({
       themeMode: s.themeMode,
       displayMode: s.displayMode,
       resetTimerDisplayMode: s.resetTimerDisplayMode,
+      timeFormatMode: s.timeFormatMode,
       modernDensity: s.modernDensity,
       displayCurrency: s.displayCurrency,
       exchangeRatesRevision: s.exchangeRatesRevision,
@@ -229,6 +230,7 @@ export function ModernShell({
         line,
         displayMode,
         resetTimerDisplayMode,
+        timeFormatMode,
         nowMs,
       })
       if (data) {
@@ -237,7 +239,7 @@ export function ModernShell({
       }
     }
     return map
-  }, [descriptors, displayPlugins, displayMode, resetTimerDisplayMode, nowMs, pluginSettings, displayCurrency, exchangeRatesRevision])
+  }, [descriptors, displayPlugins, displayMode, resetTimerDisplayMode, timeFormatMode, nowMs, pluginSettings, displayCurrency, exchangeRatesRevision])
 
   const groups = useMemo(
     () =>

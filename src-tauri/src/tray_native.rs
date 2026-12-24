@@ -198,6 +198,18 @@ pub fn create(app_handle: &AppHandle) -> tauri::Result<()> {
             {
                 let app_handle = tray.app_handle();
 
+                #[cfg(target_os = "windows")]
+                match &event {
+                    TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
+                        crate::tray_hover::show_at(app_handle, rect);
+                    }
+                    TrayIconEvent::Leave { .. } => crate::tray_hover::note_icon_left(),
+                    TrayIconEvent::Click { .. } | TrayIconEvent::DoubleClick { .. } => {
+                        crate::tray_hover::hide(app_handle);
+                    }
+                    _ => {}
+                }
+
                 if let TrayIconEvent::Click {
                     button,
                     button_state,

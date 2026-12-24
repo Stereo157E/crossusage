@@ -172,3 +172,11 @@
 - Confirmed KDE decoration root cause in Tao 0.35.3: an unconditional custom GTK HeaderBar on Wayland. Updated stable Tauri to 2.12.5 and its JavaScript API to 2.12.4; resolved Tao 0.37.2 includes upstream tao#1218 without forcing XWayland.
 - Follow-up validation: 1,665 frontend tests, 58 release-profile desktop Rust tests, and the production Tauri build passed. Wayland runtime negotiation requested and received KDE server-side decoration mode; restarted the local app without protocol tracing.
 - Adjusted Linux startup geometry from 600 × 800 to 460 × 900 logical pixels for a narrower, taller window. Release build passed; geometry validated visually under KDE.
+
+## 2026-12-24
+
+- Merged the 16 CrossUsage upstream commits through `ec3aa21` (1.7.0 plus the 90-day Cursor CSV export and resizable-window fixes).
+- Conflicts: kept the KSNI Linux tray and split tray modules, and wired the Windows hover card into `tray_native.rs`; registered both command sets in `lib.rs`; dropped tests of the removed `ccusage` runner while keeping the profile redaction test.
+- Adapted the new native CLI scanners to the fork's `i64` daily totals instead of clamping at `i32::MAX`. Regression test: `daily_totals_above_i32_max_are_not_clamped`.
+- The binary updater stays unregistered. Linux keeps its own window config; `startHidden` now applies on Linux too.
+- Validation: 1,697 frontend tests, 265 Rust workspace tests, build-script tests and the production frontend build passed. Windows/macOS code was not compiled; no authenticated provider checks.
