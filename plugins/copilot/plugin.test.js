@@ -696,9 +696,12 @@ describe("copilot plugin", () => {
     expect(call.headers.Authorization).toBe("token ghu_enterprise");
   });
 
-  it("uses untagged provider-account token for GHE.com when no host-scoped login exists", async () => {
+  it("uses host-tagged provider-account token for GHE.com when no host-scoped login exists", async () => {
     const ctx = makePluginTestContext();
-    ctx.util.readProviderCredential = () => ({ accessToken: "ghu_pasted_enterprise" });
+    ctx.util.readProviderCredential = () => ({
+      accessToken: "ghu_pasted_enterprise",
+      domain: "octocorp.ghe.com",
+    });
     ctx.host.env.get.mockImplementation((name) =>
       name === "GH_HOST" ? "octocorp.ghe.com" : null,
     );
@@ -720,9 +723,9 @@ describe("copilot plugin", () => {
     expect(ctx.host.keychain.writeGenericPassword).not.toHaveBeenCalled();
   });
 
-  it("falls back to provider-account token on GHE.com when gh:<host> token is invalid", async () => {
+  it("does not send an untagged provider-account token to GHE.com when gh:<host> token is invalid", async () => {
     const ctx = makePluginTestContext();
-    ctx.util.readProviderCredential = () => ({ accessToken: "ghu_pasted_enterprise" });
+    ctx.util.readProviderCredential = () => ({ accessToken: "gho_personal_github_com" });
     ctx.host.env.get.mockImplementation((name) =>
       name === "GH_HOST" ? "octocorp.ghe.com" : null,
     );
@@ -738,12 +741,11 @@ describe("copilot plugin", () => {
     });
 
     const plugin = await loadPlugin();
-    const result = plugin.probe(ctx);
-    expect(result.lines.find((l) => l.label === "Credits")).toBeTruthy();
-    expect(ctx.host.http.request).toHaveBeenCalledTimes(2);
-    expect(ctx.host.http.request.mock.calls[1][0].headers.Authorization).toBe(
-      "token ghu_pasted_enterprise",
-    );
+    expect(() => plugin.probe(ctx)).toThrow();
+    expect(ctx.host.http.request).toHaveBeenCalledTimes(1);
+    for (const [request] of ctx.host.http.request.mock.calls) {
+      expect(request.headers.Authorization).not.toContain("gho_personal_github_com");
+    }
   });
 
   it("falls back to gh CLI keychain when base provider-account token returns 401/403", async () => {
@@ -791,11 +793,14 @@ describe("copilot plugin", () => {
     expect(ctx.host.http.request.mock.calls[0][0].headers.Authorization).toBe(
       "token gho_bad_work",
     );
+    expect(ctx.host.http.request.mock.calls[0][0].url).toBe(
+      "https://api.github.com/copilot_internal/user",
+    );
   });
 
-  it("falls back to provider-account token on GHE.com when gh:<host> returns non-auth error (404/429)", async () => {
+  it("does not send an untagged provider-account token to GHE.com when gh:<host> returns non-auth error (404/429)", async () => {
     const ctx = makePluginTestContext();
-    ctx.util.readProviderCredential = () => ({ accessToken: "ghu_pasted_enterprise" });
+    ctx.util.readProviderCredential = () => ({ accessToken: "gho_personal_github_com" });
     ctx.host.env.get.mockImplementation((name) =>
       name === "GH_HOST" ? "octocorp.ghe.com" : null,
     );
@@ -817,18 +822,17 @@ describe("copilot plugin", () => {
     });
 
     const plugin = await loadPlugin();
-    const result = plugin.probe(ctx);
-    expect(result.lines.find((l) => l.label === "Credits")).toBeTruthy();
-    expect(ctx.host.http.request).toHaveBeenCalledTimes(3);
-    expect(ctx.host.http.request.mock.calls[2][0].headers.Authorization).toBe(
-      "token ghu_pasted_enterprise",
-    );
+    expect(() => plugin.probe(ctx)).toThrow();
+    expect(ctx.host.http.request).toHaveBeenCalledTimes(2);
+    for (const [request] of ctx.host.http.request.mock.calls) {
+      expect(request.headers.Authorization).not.toContain("gho_personal_github_com");
+    }
     expect(ctx.host.keychain.deleteGenericPassword).not.toHaveBeenCalled();
   });
 
-  it("falls back to provider-account token on GHE.com when gh:<host> throws a request error", async () => {
+  it("does not send an untagged provider-account token to GHE.com when gh:<host> throws a request error", async () => {
     const ctx = makePluginTestContext();
-    ctx.util.readProviderCredential = () => ({ accessToken: "ghu_pasted_enterprise" });
+    ctx.util.readProviderCredential = () => ({ accessToken: "gho_personal_github_com" });
     ctx.host.env.get.mockImplementation((name) =>
       name === "GH_HOST" ? "octocorp.ghe.com" : null,
     );
@@ -844,17 +848,33 @@ describe("copilot plugin", () => {
     });
 
     const plugin = await loadPlugin();
-    const result = plugin.probe(ctx);
-    expect(result.lines.find((l) => l.label === "Credits")).toBeTruthy();
-    expect(ctx.host.http.request).toHaveBeenCalledTimes(2);
-    expect(ctx.host.http.request.mock.calls[1][0].headers.Authorization).toBe(
-      "token ghu_pasted_enterprise",
+    expect(() => plugin.probe(ctx)).toThrow();
+    expect(ctx.host.http.request).toHaveBeenCalledTimes(1);
+    for (const [request] of ctx.host.http.request.mock.calls) {
+      expect(request.headers.Authorization).not.toContain("gho_personal_github_com");
+    }
+  });
+
+  it("never sends an untagged provider-account token to GH_HOST", async () => {
+    const ctx = makePluginTestContext();
+    ctx.util.readProviderCredential = () => ({ accessToken: "gho_personal_github_com" });
+    ctx.host.env.get.mockImplementation((name) =>
+      name === "GH_HOST" ? "octocorp.ghe.com" : null,
     );
+    ctx.host.keychain.readGenericPassword.mockReturnValue(null);
+    mockUsageOk(ctx);
+
+    const plugin = await loadPlugin();
+    expect(() => plugin.probe(ctx)).toThrow();
+    expect(ctx.host.http.request).not.toHaveBeenCalled();
   });
 
   it("preserves non-auth failure when fallback provider token fails with 401", async () => {
     const ctx = makePluginTestContext();
-    ctx.util.readProviderCredential = () => ({ accessToken: "gho_personal_github_com" });
+    ctx.util.readProviderCredential = () => ({
+      accessToken: "ghu_pasted_enterprise",
+      domain: "octocorp.ghe.com",
+    });
     ctx.host.env.get.mockImplementation((name) =>
       name === "GH_HOST" ? "octocorp.ghe.com" : null,
     );

@@ -2931,6 +2931,8 @@ fn build_agy_command(program: &str, args: &[&str]) -> Command {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
+        // Commands started inside the batch shim must not resolve from the current directory.
+        cmd.env("NoDefaultCurrentDirectoryInExePath", "1");
     }
     cmd
 }
@@ -2967,6 +2969,15 @@ fn run_command_status_with_timeout(
     }
 }
 
+/// Resolve `name` through PATH, ignoring empty and relative entries.
+#[cfg(any(target_os = "windows", test))]
+fn find_in_absolute_path_entries(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|file| file.is_file())
+}
+
 fn agy_runner_candidates() -> Vec<String> {
     let mut candidates = vec!["agy".to_string()];
     #[cfg(not(target_os = "windows"))]
@@ -2981,7 +2992,12 @@ fn agy_runner_candidates() -> Vec<String> {
     #[cfg(target_os = "windows")]
     {
         candidates.push("agy.exe".to_string());
-        candidates.push("agy.cmd".to_string());
+        // cmd.exe searches the current directory first, so only hand it an absolute path.
+        if let Some(shim) = std::env::var_os("PATH")
+            .and_then(|path| find_in_absolute_path_entries("agy.cmd", &path))
+        {
+            candidates.push(shim.to_string_lossy().to_string());
+        }
         if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
             let base = PathBuf::from(local_app_data);
             candidates.push(
@@ -4912,6 +4928,20 @@ mod tests {
             classify_agy_usage_error("network timeout"),
             "runner_failed"
         );
+    }
+
+    #[test]
+    fn path_lookup_skips_empty_and_relative_entries() {
+        // Tests run with the crate root as current directory, where src/lib.rs exists.
+        assert!(Path::new("src/lib.rs").is_file());
+        let unsafe_path = std::env::join_paths(["", ".", "src"]).unwrap();
+        assert_eq!(find_in_absolute_path_entries("lib.rs", &unsafe_path), None);
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let shim = dir.path().join("agy.cmd");
+        std::fs::write(&shim, "").expect("write shim");
+        let path = std::env::join_paths([Path::new("."), dir.path()]).unwrap();
+        assert_eq!(find_in_absolute_path_entries("agy.cmd", &path), Some(shim));
     }
 
     #[test]

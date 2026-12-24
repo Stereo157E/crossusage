@@ -180,3 +180,9 @@
 - Adapted the new native CLI scanners to the fork's `i64` daily totals instead of clamping at `i32::MAX`. Regression test: `daily_totals_above_i32_max_are_not_clamped`.
 - The binary updater stays unregistered. Linux keeps its own window config; `startHidden` now applies on Linux too.
 - Validation: 1,697 frontend tests, 265 Rust workspace tests, build-script tests and the production frontend build passed. Windows/macOS code was not compiled; no authenticated provider checks.
+
+## 2026-12-25
+
+- Copilot: a stored account token without a host is treated as a github.com token and is never sent to the `GH_HOST` server. GitHub Enterprise Cloud works through `gh auth login --hostname <host>`; a pasted token for it is no longer guessed.
+- Antigravity on Windows: `agy.cmd` is resolved to an absolute path from absolute `PATH` entries before it reaches `cmd.exe`, which would otherwise search the current directory first.
+- `scripts/install.sh`: downloads go to a private `mktemp -d` directory that is removed on exit. Release checksums are not verified yet.

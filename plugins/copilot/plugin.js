@@ -167,7 +167,8 @@
     if (credential && (credential.accessToken || credential.sessionKey)) {
       return {
         token: credential.accessToken || credential.sessionKey,
-        domain: credential.domain || null,
+        // Stored tokens without a host belong to github.com; never send them to GH_HOST.
+        domain: credential.domain || DEFAULT_GITHUB_HOST,
         source: "provider-account",
       };
     }
@@ -192,7 +193,6 @@
 
     let targetHost = expectedHost;
     let usableProviderCred = providerCred;
-    let providerMatchesHost = false;
     if (providerCred && providerCred.domain) {
       const normalized = normalizeGitHubHost(providerCred.domain);
       if (!normalized) {
@@ -200,20 +200,13 @@
       }
       if (expectedHost === DEFAULT_GITHUB_HOST) {
         targetHost = normalized;
-        providerMatchesHost = true;
-      } else if (normalized === expectedHost) {
-        providerMatchesHost = true;
-      } else {
+      } else if (normalized !== expectedHost) {
         usableProviderCred = null;
       }
     }
 
-    const preferProvider =
-      usableProviderCred &&
-      (expectedHost === DEFAULT_GITHUB_HOST || providerMatchesHost);
-
     const loaders = [];
-    if (preferProvider) {
+    if (usableProviderCred) {
       loaders.push(providerLoader(usableProviderCred));
     }
     loaders.push(function () {
@@ -225,9 +218,6 @@
     loaders.push(function () {
       return loadTokenFromStateFile(ctx, targetHost);
     });
-    if (usableProviderCred && !preferProvider) {
-      loaders.push(providerLoader(usableProviderCred));
-    }
     return loaders;
   }
 

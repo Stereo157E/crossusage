@@ -197,7 +197,9 @@ detect_linux_distro_family() {
 
 # --- OS branches ---
 
-TMP="${TMPDIR:-/tmp}"
+# Private download directory: predictable names in a shared /tmp can be pre-created or swapped.
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/crossusage-install.XXXXXXXXXX")" || die "could not create a temporary directory"
+trap 'rm -rf -- "$TMP"' EXIT
 INSTALL_MODE="${INSTALL_MODE:-full}"
 INSTALL_GIT_REF="${INSTALL_GIT_REF:-feat/linux-windows-native-support}"
 KERNEL="$(uname -s)"
@@ -222,7 +224,7 @@ if [[ "$INSTALL_MODE" == cli ]]; then
       ;;
   esac
 
-  TMP_CLI="$TMP/crossusage-cli-$$.tar.gz"
+  TMP_CLI="$TMP/crossusage-cli.tar.gz"
   REPO_URL_BASE="https://raw.githubusercontent.com/${GITHUB_REPO}/${INSTALL_GIT_REF}/releases"
   REPO_VER="$(fetch_repo_package_version || true)"
   VERSIONED_CLI_URL=""
@@ -390,9 +392,10 @@ echo "Selected Linux package format: ${KIND} (override with INSTALL_KIND=deb|rpm
 case "$KIND" in
   deb)
     [[ -n "$INSTALL_DEB_URL" ]] || die "no .deb for ${DEB_ARCH} in release ${INSTALL_RELEASE_TAG}"
-    DEB_FILE="$TMP/crossusage-install-$$.deb"
+    DEB_FILE="$TMP/crossusage-install.deb"
     echo "Downloading .deb ..."
     download_to "$INSTALL_DEB_URL" "$DEB_FILE"
+    chmod 711 "$TMP" # let apt's unprivileged _apt user reach the package
     chmod 644 "$DEB_FILE"
     ensure_sudo
     echo "Installing .deb (requires sudo) ..."
@@ -407,7 +410,7 @@ case "$KIND" in
     rm -f "$DEB_FILE"
     # Older .deb builds may omit crossusage-cli; install portable CLI if missing.
     if [[ -x /usr/bin/crossusage ]] && [[ ! -x /usr/bin/crossusage-cli ]] && [[ -n "${INSTALL_CLI_URL:-}" ]]; then
-      TMP_CLI="$TMP/crossusage-cli-repair-$$.tar.gz"
+      TMP_CLI="$TMP/crossusage-cli-repair.tar.gz"
       rm -f "$TMP_CLI"
       if download_try "$INSTALL_CLI_URL" "$TMP_CLI"; then
         echo "Adding portable crossusage-cli from release tarball …"
@@ -427,7 +430,7 @@ case "$KIND" in
     ;;
   rpm)
     [[ -n "$INSTALL_RPM_URL" ]] || die "no .rpm for ${RPM_ARCH} in release ${INSTALL_RELEASE_TAG}"
-    RPM_FILE="$TMP/crossusage-install-$$.rpm"
+    RPM_FILE="$TMP/crossusage-install.rpm"
     echo "Downloading .rpm ..."
     download_to "$INSTALL_RPM_URL" "$RPM_FILE"
     ensure_sudo
@@ -447,7 +450,7 @@ case "$KIND" in
     ;;
   appimage)
     [[ -n "$INSTALL_AI_URL" ]] || die "no .AppImage for ${AI_ARCH} in release ${INSTALL_RELEASE_TAG}"
-    AI_FILE="$TMP/crossusage-install-$$.AppImage"
+    AI_FILE="$TMP/crossusage-install.AppImage"
     echo "Downloading AppImage ..."
     download_to "$INSTALL_AI_URL" "$AI_FILE"
     chmod +x "$AI_FILE"
@@ -465,7 +468,7 @@ case "$KIND" in
     ;;
   tarball)
     [[ -n "$INSTALL_TAR_URL" ]] || die "no portable Linux .tar.gz for ${DEB_ARCH} in release ${INSTALL_RELEASE_TAG}"
-    TAR_FILE="$TMP/crossusage-install-$$.tar.gz"
+    TAR_FILE="$TMP/crossusage-install.tar.gz"
     echo "Downloading portable Linux archive (.tar.gz) ..."
     download_to "$INSTALL_TAR_URL" "$TAR_FILE"
     ROOT_APP="${HOME}/.local/lib/crossusage-app"
