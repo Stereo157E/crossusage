@@ -319,14 +319,14 @@ fn aggregate(
                 cache_read: 0,
                 models: BTreeMap::new(),
             });
-        acc.tokens = acc.tokens.saturating_add(i64::from(total));
+        acc.tokens = acc.tokens.saturating_add(total);
         acc.cost += cost;
         acc.input = acc.input.saturating_add(i64::from(entry.tokens.input));
         acc.output = acc.output.saturating_add(i64::from(entry.tokens.output));
         acc.cache_create = acc.cache_create.saturating_add(i64::from(entry.tokens.cache_write5m));
         acc.cache_read = acc.cache_read.saturating_add(i64::from(entry.tokens.cache_read));
         let m = acc.models.entry(entry.model.clone()).or_insert((0i64, 0.0));
-        m.0 = m.0.saturating_add(i64::from(total));
+        m.0 = m.0.saturating_add(total);
         m.1 += cost;
     }
     days.into_iter()

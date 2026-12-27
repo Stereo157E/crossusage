@@ -93,6 +93,22 @@ mod tests {
     }
 
     #[test]
+    fn sums_of_clamped_fields_do_not_overflow() {
+        let max = i64::from(i32::MAX);
+        let tokens = TokenBreakdown {
+            input: i32::MAX,
+            cache_write5m: i32::MAX,
+            cache_write1h: i32::MAX,
+            cache_read: i32::MAX,
+            output: i32::MAX,
+            is_fast: false,
+        };
+        assert_eq!(tokens.cache_write_tokens(), 2 * max);
+        assert_eq!(tokens.prompt_tokens(), 4 * max);
+        assert_eq!(tokens.total_tokens(), 5 * max);
+    }
+
+    #[test]
     fn bounded_token_count_clamps_overflow() {
         assert_eq!(bounded_token_count(0), 0);
         assert_eq!(bounded_token_count(-3), 0);
@@ -186,8 +202,17 @@ pub struct TokenBreakdown {
 }
 
 impl TokenBreakdown {
-    pub fn total_tokens(&self) -> i32 {
-        self.input + self.cache_write5m + self.cache_write1h + self.cache_read + self.output
+    // Fields are clamped to i32::MAX individually, so sums need i64.
+    pub fn total_tokens(&self) -> i64 {
+        self.prompt_tokens() + i64::from(self.output)
+    }
+
+    pub fn prompt_tokens(&self) -> i64 {
+        i64::from(self.input) + self.cache_write_tokens() + i64::from(self.cache_read)
+    }
+
+    pub fn cache_write_tokens(&self) -> i64 {
+        i64::from(self.cache_write5m) + i64::from(self.cache_write1h)
     }
 }
 

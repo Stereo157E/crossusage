@@ -257,7 +257,7 @@ fn aggregate(
                 let fallback = crate::codex_usage_scanner::auto_review_fallback(
                     &crate::codex_usage_scanner::event_day_key(&entry.timestamp),
                 );
-                let total_input = entry.tokens.input + entry.tokens.cache_read;
+                let total_input = entry.tokens.input.saturating_add(entry.tokens.cache_read);
                 match crate::codex_pricing::estimated_cost_dollars(
                     pricing,
                     &crate::codex_pricing::CodexCostInput {
@@ -290,7 +290,7 @@ fn aggregate(
         *cost_by_day.entry(day.clone()).or_default() += cost;
         *input_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.input);
         *output_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.output);
-        *cache_create_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.cache_write5m + entry.tokens.cache_write1h);
+        *cache_create_by_day.entry(day.clone()).or_default() += entry.tokens.cache_write_tokens();
         *cache_read_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.cache_read);
         let e = models_by_day
             .entry(day)

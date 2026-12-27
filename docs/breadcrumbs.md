@@ -191,8 +191,8 @@
 
 - Restored hardening that the 1.7.0 integration no longer contained, ported onto the current code instead of merging the earlier branch:
   - Cursor export caches for explicit accounts are keyed by a SHA-256 credential fingerprint, so re-authentication or credential removal cannot return the previous login's data. The default-account cache is unchanged.
-  - The app-local master key file is created exclusively with mode 0600; existing paths and symlinks are refused.
+  - The app-local master key file is created with mode 0600 from the outset and never through a symlink. Creation runs under a file lock: an existing key is adopted, and a blank file left by an interrupted creation is filled in place.
   - The Windows hover window has its own capability (event listen/unlisten and logging) and may only invoke `tray_hover_model` and `set_tray_hover_size`. Windows other than `main` are denied app commands.
   - Hover card: rejects non-finite/oversized dimensions, releases late listeners, keeps live updates over an older snapshot, and reports IPC failures.
-  - Native CLI scanner: malformed large token fields no longer overflow the nonzero check.
+  - Token sums of a single entry (`TokenBreakdown`) are `i64`, so malformed large fields no longer overflow in the scanners or the pricing threshold.
   - `scripts/install.sh`: the portable archive is unpacked and checked before an existing installation is replaced.

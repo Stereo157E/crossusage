@@ -561,12 +561,12 @@ fn aggregate(entries: &[ClaudeEntry], since: DateTime<Utc>, pricing: &ModelPrici
         };
 
         let total = entry.tokens.total_tokens();
-        *tokens_by_day.entry(day.clone()).or_default() += i64::from(total);
+        *tokens_by_day.entry(day.clone()).or_default() += total;
         *cost_by_day.entry(day.clone()).or_default() += cost;
         priced_days.insert(day.clone());
         *input_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.input);
         *output_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.output);
-        *cache_create_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.cache_write5m + entry.tokens.cache_write1h);
+        *cache_create_by_day.entry(day.clone()).or_default() += entry.tokens.cache_write_tokens();
         *cache_read_by_day.entry(day.clone()).or_default() += i64::from(entry.tokens.cache_read);
 
         let slot = models_by_day.entry(day.clone()).or_default();
@@ -625,6 +625,32 @@ mod tests {
     use super::*;
     use std::io::Write;
     use tempfile::TempDir;
+
+    #[test]
+    fn single_entry_above_i32_max_does_not_overflow() {
+        let max = i64::from(i32::MAX);
+        let entry = ClaudeEntry {
+            timestamp: Utc::now(),
+            tokens: TokenBreakdown {
+                input: i32::MAX,
+                cache_write5m: i32::MAX,
+                cache_write1h: i32::MAX,
+                cache_read: i32::MAX,
+                output: i32::MAX,
+                is_fast: false,
+            },
+            message_id: None,
+            request_id: None,
+            is_sidechain: false,
+            has_speed: false,
+            cost_usd: None,
+            model: Some("claude-sonnet-4-20250514".into()),
+        };
+        let since = Utc::now() - chrono::Duration::days(1);
+        let rows = aggregate(&[entry], since, &ModelPricing::from_bundled());
+        assert_eq!(rows[0].cache_creation_tokens, 2 * max);
+        assert_eq!(rows[0].total_tokens, 5 * max);
+    }
 
     #[test]
     fn daily_totals_above_i32_max_do_not_overflow() {

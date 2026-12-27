@@ -61,10 +61,8 @@ impl ModelRates {
     ) -> f64 {
         const CACHE_WRITE_1H_MULT: f64 = 2.0;
         let mult = if tokens.is_fast { self.fast_multiplier } else { 1.0 };
-        let prompt_tokens =
-            tokens.input + tokens.cache_write5m + tokens.cache_write1h + tokens.cache_read;
         let use_long =
-            apply_long_context_rates && prompt_tokens > self.long_context_threshold_tokens;
+            apply_long_context_rates && tokens.prompt_tokens() > i64::from(self.long_context_threshold_tokens);
         let input_rate = selected_rate(self.input_per_million, self.input_above_200k, use_long);
         let output_rate = selected_rate(self.output_per_million, self.output_above_200k, use_long);
         let cache_write_rate =

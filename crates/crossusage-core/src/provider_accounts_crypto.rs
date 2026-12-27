@@ -8,7 +8,7 @@ use aes_gcm::{
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io;
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 const KEYCHAIN_SERVICE: &str = "CrossUsage";
@@ -211,22 +211,40 @@ fn read_existing_file_master_key(app_data_dir: &Path) -> Result<Option<String>, 
 
 fn create_file_master_key(app_data_dir: &Path) -> Result<String, String> {
     let path = master_key_file_path(app_data_dir);
-    let encoded = create_random_key_b64();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
-    // Exclusive creation refuses existing files/symlinks and never exposes a new key
-    // with the process umask's potentially public permissions.
+    if fs::symlink_metadata(&path).is_ok_and(|meta| !meta.is_file()) {
+        return Err("master key path is not a regular file".to_string());
+    }
+    // Private from the outset, never through a symlink, and never truncated on open.
     let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let mut file = options.open(&path).map_err(|err| err.to_string())?;
-    use std::io::Write;
+    // The lock serializes concurrent first starts: whoever comes second adopts the existing key.
+    // A blank file (interrupted creation) holds no key and is filled in place.
+    file.lock().map_err(|err| err.to_string())?;
+    let mut existing = String::new();
+    file.read_to_string(&mut existing).map_err(|err| err.to_string())?;
+    if !existing.trim().is_empty() {
+        return Ok(existing.trim().to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|err| err.to_string())?;
+    }
+    let encoded = create_random_key_b64();
+    file.set_len(0).map_err(|err| err.to_string())?;
+    file.rewind().map_err(|err| err.to_string())?;
     writeln!(file, "{encoded}").map_err(|err| err.to_string())?;
+    file.sync_all().map_err(|err| err.to_string())?;
     Ok(encoded)
 }
 
@@ -547,7 +565,7 @@ mod tests {
     fn file_master_key_creation_never_replaces_an_existing_key() {
         let dir = tempfile::tempdir().unwrap();
         let key = create_file_master_key(dir.path()).unwrap();
-        assert!(create_file_master_key(dir.path()).is_err());
+        assert_eq!(create_file_master_key(dir.path()).unwrap(), key);
         assert_eq!(read_existing_file_master_key(dir.path()).unwrap(), Some(key));
         #[cfg(unix)]
         {
@@ -555,6 +573,39 @@ mod tests {
             let mode = fs::metadata(master_key_file_path(dir.path())).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn blank_master_key_file_is_filled_and_made_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = master_key_file_path(dir.path());
+        fs::write(&path, "\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let key = create_file_master_key(dir.path()).unwrap();
+        assert_eq!(BASE64_STANDARD.decode(&key).unwrap().len(), 32);
+        assert_eq!(read_existing_file_master_key(dir.path()).unwrap(), Some(key));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn concurrent_master_key_creation_agrees_on_one_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let keys: Vec<String> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| create_file_master_key(dir.path()).unwrap()))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert!(keys.iter().all(|key| key == &keys[0]));
     }
 
     #[cfg(unix)]
