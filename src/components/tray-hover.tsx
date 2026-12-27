@@ -28,16 +28,24 @@ export function TrayHoverApp() {
   }, [model.dark, model.glass])
 
   useEffect(() => {
+    let disposed = false
+    let receivedUpdate = false
     let unlisten: (() => void) | undefined
-    void listen<TrayHoverModel>("tray-hover-model", (event) => {
-      setModel(event.payload)
-    }).then((stop) => {
+    void (async () => {
+      const stop = await listen<TrayHoverModel>("tray-hover-model", (event) => {
+        receivedUpdate = true
+        if (!disposed) setModel(event.payload)
+      })
+      if (disposed) {
+        stop()
+        return
+      }
       unlisten = stop
-    })
-    void invoke<TrayHoverModel>("tray_hover_model")
-      .then((snapshot) => setModel(snapshot))
-      .catch(() => {})
+      const snapshot = await invoke<TrayHoverModel>("tray_hover_model")
+      if (!disposed && !receivedUpdate) setModel(snapshot)
+    })().catch((error) => console.error("Tray hover initialization failed", error))
     return () => {
+      disposed = true
       unlisten?.()
     }
   }, [])
@@ -48,7 +56,8 @@ export function TrayHoverApp() {
     const width = Math.ceil(card.offsetWidth)
     const height = Math.ceil(card.offsetHeight)
     if (width < 1 || height < 1) return
-    void invoke("set_tray_hover_size", { width, height }).catch(() => {})
+    void invoke("set_tray_hover_size", { width, height })
+      .catch((error) => console.error("Tray hover resize failed", error))
   }, [model])
 
   return (
@@ -68,7 +77,7 @@ export function TrayHoverApp() {
               <div className={`col-span-2 flex items-center gap-2 text-sm font-semibold ${index === 0 ? "" : "mt-2"}`}>
                 <span
                   className="size-2 shrink-0 rounded-full"
-                  style={{ background: group.color ?? "var(--muted-foreground)" }}
+                  style={{ backgroundColor: group.color ?? "var(--muted-foreground)" }}
                 />
                 {group.name}
               </div>

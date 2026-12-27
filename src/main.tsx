@@ -38,7 +38,7 @@ console.warn = (...args: unknown[]) => {
  * macOS only: undecorated tray popover look (transparent html/body; see `index.css`).
  * Linux uses an opaque compositor-managed window; Windows uses native chrome.
  */
-if (isTauri()) {
+if (isTauri() && !isTrayHoverWindow()) {
   void (async () => {
     const platform = await invoke<string>("get_platform");
     if (platform === "macos") {

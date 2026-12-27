@@ -503,6 +503,28 @@ static MTD_CACHE: Mutex<Option<(String, Instant, CursorMtdTotals)>> = Mutex::new
 static CSV_RANGE_CACHE: Mutex<Option<(String, Instant, Vec<CsvUsageRow>)>> = Mutex::new(None);
 const MTD_CACHE_TTL: Duration = Duration::from_secs(45 * 60);
 
+/// Cache scope for an export. Explicit accounts include a credential fingerprint so that
+/// re-authentication or credential removal never returns data cached for the previous login.
+/// The credentials themselves stay out of the key.
+fn export_cache_scope(plugin_id: &str, account: Option<&CursorExportAccount>) -> String {
+    let Some(account) = account else {
+        return plugin_id.to_string();
+    };
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for token in [&account.access_token, &account.refresh_token] {
+        let value = token.as_deref().unwrap_or_default();
+        digest.update((value.len() as u64).to_le_bytes());
+        digest.update(value.as_bytes());
+    }
+    let fingerprint: String = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{plugin_id}:{}:{fingerprint}", account.instance_id)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageStatsRowJson {
@@ -563,9 +585,7 @@ pub fn fetch_cursor_month_to_date_totals_for_account(
     account: Option<&CursorExportAccount>,
 ) -> Option<CursorMtdTotals> {
     let (since, until) = month_to_date_range_local().ok()?;
-    let scope = account
-        .map(|a| a.instance_id.as_str())
-        .unwrap_or(plugin_id);
+    let scope = export_cache_scope(plugin_id, account);
     let cache_key = format!("{scope}:{since}-{until}");
     if let Ok(guard) = MTD_CACHE.lock() {
         if let Some((key, at, totals)) = guard.as_ref() {
@@ -1182,9 +1202,7 @@ fn fetch_csv_rows_cached(
     since: &str,
     until: &str,
 ) -> Result<Vec<CsvUsageRow>> {
-    let scope = account
-        .map(|a| a.instance_id.as_str())
-        .unwrap_or(plugin_id);
+    let scope = export_cache_scope(plugin_id, account);
     let cache_key = format!("{scope}:{since}-{until}");
     if let Ok(guard) = CSV_RANGE_CACHE.lock() {
         if let Some((key, at, rows)) = guard.as_ref() {
@@ -1767,6 +1785,56 @@ pub fn query_usage_stats_host_json_for_account(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[serial_test::serial]
+    fn removed_credentials_cannot_read_previous_account_export_caches() {
+        let account = CursorExportAccount {
+            instance_id: "cursor:cache-test".into(),
+            access_token: Some("previous-account-token".into()),
+            refresh_token: None,
+            store_path: None,
+        };
+        let missing = CursorExportAccount {
+            access_token: None,
+            ..account.clone()
+        };
+        let other = CursorExportAccount {
+            access_token: Some("new-account-token".into()),
+            ..account.clone()
+        };
+        let scope = export_cache_scope("cursor", Some(&account));
+        assert_ne!(scope, export_cache_scope("cursor", Some(&other)));
+        assert!(!scope.contains("previous-account-token"));
+
+        let (since, until) = month_to_date_range_local().unwrap();
+        let key = format!("{scope}:{since}-{until}");
+        *CSV_RANGE_CACHE.lock().unwrap() = Some((key.clone(), Instant::now(), Vec::new()));
+        *MTD_CACHE.lock().unwrap() = Some((
+            key,
+            Instant::now(),
+            CursorMtdTotals {
+                total_tokens: 123,
+                input_tokens: 100,
+                output_tokens: 23,
+                cost_usd: 1.0,
+                since: since.clone(),
+                until: until.clone(),
+                source: UsageSource::Csv,
+            },
+        ));
+
+        let same_csv = fetch_csv_rows_cached("cursor", Some(&account), &since, &until);
+        let same_mtd = fetch_cursor_month_to_date_totals_for_account("cursor", Some(&account));
+        let csv = fetch_csv_rows_cached("cursor", Some(&missing), &since, &until);
+        let mtd = fetch_cursor_month_to_date_totals_for_account("cursor", Some(&missing));
+        *CSV_RANGE_CACHE.lock().unwrap() = None;
+        *MTD_CACHE.lock().unwrap() = None;
+
+        assert!(same_csv.is_ok() && same_mtd.is_some(), "same credentials must still hit the cache");
+        assert!(csv.is_err(), "removed credentials must not receive the old CSV");
+        assert!(mtd.is_none(), "removed credentials must not receive old totals");
+    }
 
     #[test]
     fn parse_tiny_csv() {

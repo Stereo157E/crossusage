@@ -350,7 +350,8 @@ fn build_tokens(
         output: bounded_token_count(out.min(i64::MAX as u64) as i64),
         is_fast: false,
     };
-    (breakdown.total_tokens() > 0).then_some(breakdown)
+    // Individual fields are i32, but their sum can exceed i32::MAX even after clamping.
+    (known > 0 || total > 0).then_some(breakdown)
 }
 
 fn aggregate_entries(
@@ -1375,6 +1376,16 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp dir");
         dir
+    }
+
+    #[test]
+    fn malformed_large_token_fields_do_not_overflow_the_parser() {
+        let tokens =
+            build_tokens(u64::MAX, u64::MAX, u64::MAX, u64::MAX, u64::MAX, u64::MAX).unwrap();
+        assert_eq!(tokens.input, i32::MAX);
+        assert_eq!(tokens.output, i32::MAX);
+        assert_eq!(tokens.cache_read, i32::MAX);
+        assert!(build_tokens(0, 0, 0, 0, 0, 0).is_none());
     }
 
     #[test]

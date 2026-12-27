@@ -1512,6 +1512,15 @@ fn list_plugins(state: tauri::State<'_, Mutex<AppState>>) -> Vec<PluginMeta> {
         .collect()
 }
 
+/// Capabilities only gate plugin commands, so app commands need their own per-window check.
+fn window_can_invoke(window_label: &str, command: &str) -> bool {
+    match window_label {
+        "main" => true,
+        "trayhover" => matches!(command, "tray_hover_model" | "set_tray_hover_size"),
+        _ => false,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -1549,7 +1558,12 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(|invoke| {
+            if !window_can_invoke(invoke.message.webview_ref().label(), invoke.message.command()) {
+                invoke.resolver.reject("Command is not allowed from this window");
+                return true;
+            }
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             init_panel,
             hide_panel,
             set_liquid_glass_enabled,
@@ -1584,7 +1598,9 @@ pub fn run() {
             set_tray_restart_label,
             tray::consume_pending_tray_navigation,
             update_global_shortcut
-        ])
+            ];
+            handler(invoke)
+        })
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -1715,6 +1731,24 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hover_window_can_only_read_its_model_and_report_its_size() {
+        for command in ["tray_hover_model", "set_tray_hover_size"] {
+            assert!(super::window_can_invoke("trayhover", command));
+        }
+        for command in [
+            "list_provider_accounts",
+            "save_provider_account",
+            "clear_usage_history",
+            "set_tray_hover_model",
+            "get_support_bundle_json",
+        ] {
+            assert!(!super::window_can_invoke("trayhover", command));
+            assert!(super::window_can_invoke("main", command));
+            assert!(!super::window_can_invoke("unknown", command));
+        }
+    }
+
     use super::{
         DAILY_ACTIVE_TRACKED_DAY_KEY, resolve_cursor_usage_stats_target,
         seconds_until_next_utc_day, should_show_main_window_on_launch, should_track_daily_active,

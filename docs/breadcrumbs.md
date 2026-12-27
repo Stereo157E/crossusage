@@ -186,3 +186,13 @@
 - Copilot: a stored account token without a host is treated as a github.com token and is never sent to the `GH_HOST` server. GitHub Enterprise Cloud works through `gh auth login --hostname <host>`; a pasted token for it is no longer guessed.
 - Antigravity on Windows: `agy.cmd` is resolved to an absolute path from absolute `PATH` entries before it reaches `cmd.exe`, which would otherwise search the current directory first.
 - `scripts/install.sh`: downloads go to a private `mktemp -d` directory that is removed on exit. Release checksums are not verified yet.
+
+## 2026-12-27
+
+- Restored hardening that the 1.7.0 integration no longer contained, ported onto the current code instead of merging the earlier branch:
+  - Cursor export caches for explicit accounts are keyed by a SHA-256 credential fingerprint, so re-authentication or credential removal cannot return the previous login's data. The default-account cache is unchanged.
+  - The app-local master key file is created exclusively with mode 0600; existing paths and symlinks are refused.
+  - The Windows hover window has its own capability (event listen/unlisten and logging) and may only invoke `tray_hover_model` and `set_tray_hover_size`. Windows other than `main` are denied app commands.
+  - Hover card: rejects non-finite/oversized dimensions, releases late listeners, keeps live updates over an older snapshot, and reports IPC failures.
+  - Native CLI scanner: malformed large token fields no longer overflow the nonzero check.
+  - `scripts/install.sh`: the portable archive is unpacked and checked before an existing installation is replaced.

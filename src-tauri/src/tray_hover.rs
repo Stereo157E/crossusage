@@ -97,7 +97,8 @@ pub fn set_model(app: &AppHandle, model: TrayHoverModel) {
 }
 
 pub fn set_size(app: &AppHandle, width: f64, height: f64) {
-    if width < 1.0 || height < 1.0 {
+    if !valid_size(width, height) {
+        log::warn!("Rejected out-of-range tray hover dimensions");
         return;
     }
     let anchor = {
@@ -116,6 +117,10 @@ pub fn set_size(app: &AppHandle, width: f64, height: f64) {
     }
     #[cfg(not(target_os = "windows"))]
     let _ = (app, anchor);
+}
+
+fn valid_size(width: f64, height: f64) -> bool {
+    (1.0..=1024.0).contains(&width) && (1.0..=1024.0).contains(&height)
 }
 
 #[cfg(target_os = "windows")]
@@ -449,6 +454,15 @@ pub(crate) fn hover_origin(
 #[cfg(test)]
 mod tests {
     use super::hover_origin;
+
+    #[test]
+    fn rejects_nonfinite_and_oversized_window_dimensions() {
+        assert!(super::valid_size(280.0, 420.0));
+        for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MAX, 1025.0] {
+            assert!(!super::valid_size(invalid, 160.0));
+            assert!(!super::valid_size(280.0, invalid));
+        }
+    }
 
     #[test]
     fn places_the_card_above_a_bottom_taskbar_icon() {

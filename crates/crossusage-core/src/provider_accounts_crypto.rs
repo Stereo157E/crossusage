@@ -215,8 +215,18 @@ fn create_file_master_key(app_data_dir: &Path) -> Result<String, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
-    fs::write(&path, format!("{encoded}\n")).map_err(|err| err.to_string())?;
-    restrict_private_file_permissions(&path)?;
+    // Exclusive creation refuses existing files/symlinks and never exposes a new key
+    // with the process umask's potentially public permissions.
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path).map_err(|err| err.to_string())?;
+    use std::io::Write;
+    writeln!(file, "{encoded}").map_err(|err| err.to_string())?;
     Ok(encoded)
 }
 
@@ -224,17 +234,6 @@ fn create_random_key_b64() -> String {
     let mut raw = [0_u8; 32];
     OsRng.fill_bytes(&mut raw);
     BASE64_STANDARD.encode(raw)
-}
-
-#[cfg(unix)]
-fn restrict_private_file_permissions(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|err| err.to_string())
-}
-
-#[cfg(not(unix))]
-fn restrict_private_file_permissions(_path: &Path) -> Result<(), String> {
-    Ok(())
 }
 
 fn create_keychain_master_key() -> Result<String, String> {
@@ -542,6 +541,31 @@ mod tests {
         };
         let text = serde_json::to_string(&encrypted).expect("serialize");
         assert!(!is_legacy_plaintext_store(&text));
+    }
+
+    #[test]
+    fn file_master_key_creation_never_replaces_an_existing_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = create_file_master_key(dir.path()).unwrap();
+        assert!(create_file_master_key(dir.path()).is_err());
+        assert_eq!(read_existing_file_master_key(dir.path()).unwrap(), Some(key));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(master_key_file_path(dir.path())).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_master_key_creation_refuses_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("untouched");
+        fs::write(&target, "original").unwrap();
+        std::os::unix::fs::symlink(&target, master_key_file_path(dir.path())).unwrap();
+        assert!(create_file_master_key(dir.path()).is_err());
+        assert_eq!(fs::read_to_string(target).unwrap(), "original");
     }
 
     #[test]
